@@ -94,11 +94,30 @@
 - [x] Documentacao de endpoints
 - [x] Plano de testes
 - [x] Guia de instalacao e execucao
-- [ ] Arquivo PDF final
+- [x] Arquivo PDF final
 
 ## Status Geral
 - Projeto inicializado: ✅
-- Backend em desenvolvimento: 🔄
-- Frontend em desenvolvimento: 🔄
-- Documentação: ⏳
-- PDF final: ⏳
+- Backend em desenvolvimento: ✅
+- Frontend em desenvolvimento: ✅
+- Documentacao: ✅
+- PDF final: ✅
+
+
+## Refatoração de Autenticação (Nova)
+
+### Remover OAuth Manus
+- [x] Remover dependências do OAuth Manus
+- [x] Atualizar configurações de ambiente
+- [x] Remover middleware de OAuth
+
+### Implementar Login com Email/Senha
+- [x] Instalar bcrypt para criptografia de senhas
+- [x] Atualizar schema de usuários (adicionar senha criptografada)
+- [x] Criar procedimento de registro (signup)
+- [x] Criar procedimento de login com email/senha
+- [x] Implementar sessões com JWT simples
+- [x] Criar página de login simples
+- [x] Criar página de registro de usuários
+- [x] Atualizar testes de autenticação
+- [x] Atualizar documentação

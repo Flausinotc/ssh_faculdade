@@ -1,18 +1,17 @@
-import { z } from "zod";
 import { COOKIE_NAME } from "@shared/const";
-import { getSessionCookieOptions } from "./_core/cookies";
+import { getSessionCookieOptions, setSessionCookie } from "./_core/auth";
+import { publicProcedure, router, protectedProcedure } from "./_core/trpc";
 import { systemRouter } from "./_core/systemRouter";
-import { publicProcedure, protectedProcedure, router } from "./_core/trpc";
-import { createPatient, getPatientsByUserId, getPatientById, updatePatient, deletePatient } from "../server/db";
-import { createConsultation, getConsultationsByPatientId, updateConsultation } from "../server/db";
-import { createMedicalRecord, getMedicalRecordsByPatientId } from "../server/db";
-import { createAuditLog } from "../server/db";
+import * as db from "./db";
+import { z } from "zod";
+import { TRPCError } from "@trpc/server";
 
 export const appRouter = router({
   system: systemRouter,
   
   auth: router({
     me: publicProcedure.query(opts => opts.ctx.user),
+    
     logout: publicProcedure.mutation(({ ctx }) => {
       const cookieOptions = getSessionCookieOptions(ctx.req);
       ctx.res.clearCookie(COOKIE_NAME, { ...cookieOptions, maxAge: -1 });
@@ -20,14 +19,56 @@ export const appRouter = router({
         success: true,
       } as const;
     }),
+
+    register: publicProcedure
+      .input(z.object({
+        email: z.string().email("Email invalido"),
+        password: z.string().min(6, "Senha deve ter pelo menos 6 caracteres"),
+        name: z.string().optional(),
+      }))
+      .mutation(async ({ input, ctx }) => {
+        try {
+          const user = await db.registerUser(input.email, input.password, input.name);
+          await setSessionCookie(ctx.res, ctx.req, user.id, user.email);
+          return {
+            success: true,
+            user,
+          };
+        } catch (error: any) {
+          throw new TRPCError({
+            code: "BAD_REQUEST",
+            message: error.message || "Erro ao registrar usuario",
+          });
+        }
+      }),
+
+    login: publicProcedure
+      .input(z.object({
+        email: z.string().email("Email invalido"),
+        password: z.string().min(1, "Senha obrigatoria"),
+      }))
+      .mutation(async ({ input, ctx }) => {
+        try {
+          const user = await db.loginUser(input.email, input.password);
+          await setSessionCookie(ctx.res, ctx.req, user.id, user.email);
+          return {
+            success: true,
+            user,
+          };
+        } catch (error: any) {
+          throw new TRPCError({
+            code: "UNAUTHORIZED",
+            message: error.message || "Email ou senha incorretos",
+          });
+        }
+      }),
   }),
 
-  // Pacientes router
   patients: router({
     create: protectedProcedure
       .input(z.object({
-        name: z.string().min(1),
-        cpf: z.string().min(11).max(11),
+        name: z.string().min(1, "Nome obrigatorio"),
+        cpf: z.string().length(11, "CPF deve ter 11 digitos"),
         email: z.string().email().optional(),
         phone: z.string().optional(),
         dateOfBirth: z.string().optional(),
@@ -37,70 +78,55 @@ export const appRouter = router({
         allergies: z.string().optional(),
         medications: z.string().optional(),
       }))
-      .mutation(async ({ ctx, input }) => {
-        const patient = await createPatient({
-          userId: ctx.user.id,
-          ...input,
-        });
-        await createAuditLog({
-          userId: ctx.user.id,
-          action: "CREATE_PATIENT",
-          entityType: "patient",
-          details: `Created patient: ${input.name}`,
-        });
-        return patient;
+      .mutation(async ({ input, ctx }) => {
+        try {
+          const result = await db.createPatient({
+            userId: ctx.user!.id,
+            ...input,
+          });
+          return { success: true, id: result[0] };
+        } catch (error: any) {
+          throw new TRPCError({
+            code: "BAD_REQUEST",
+            message: error.message || "Erro ao criar paciente",
+          });
+        }
       }),
-    
+
     list: protectedProcedure.query(async ({ ctx }) => {
-      return getPatientsByUserId(ctx.user.id);
+      return await db.getPatientsByUserId(ctx.user!.id);
     }),
-    
+
     getById: protectedProcedure
       .input(z.object({ id: z.number() }))
       .query(async ({ input }) => {
-        return getPatientById(input.id);
+        return await db.getPatientById(input.id);
       }),
-    
+
     update: protectedProcedure
       .input(z.object({
         id: z.number(),
         name: z.string().optional(),
         email: z.string().email().optional(),
         phone: z.string().optional(),
-        address: z.string().optional(),
         medicalHistory: z.string().optional(),
         allergies: z.string().optional(),
         medications: z.string().optional(),
       }))
-      .mutation(async ({ ctx, input }) => {
+      .mutation(async ({ input }) => {
         const { id, ...data } = input;
-        await updatePatient(id, data);
-        await createAuditLog({
-          userId: ctx.user.id,
-          action: "UPDATE_PATIENT",
-          entityType: "patient",
-          entityId: id,
-          details: `Updated patient ${id}`,
-        });
+        await db.updatePatient(id, data);
         return { success: true };
       }),
-    
+
     delete: protectedProcedure
       .input(z.object({ id: z.number() }))
-      .mutation(async ({ ctx, input }) => {
-        await deletePatient(input.id);
-        await createAuditLog({
-          userId: ctx.user.id,
-          action: "DELETE_PATIENT",
-          entityType: "patient",
-          entityId: input.id,
-          details: `Deleted patient ${input.id}`,
-        });
+      .mutation(async ({ input }) => {
+        await db.deletePatient(input.id);
         return { success: true };
       }),
   }),
 
-  // Consultas router
   consultations: router({
     create: protectedProcedure
       .input(z.object({
@@ -108,28 +134,34 @@ export const appRouter = router({
         consultationDate: z.date(),
         consultationType: z.enum(["presencial", "telemedicina"]),
         notes: z.string().optional(),
+        prescription: z.string().optional(),
       }))
-      .mutation(async ({ ctx, input }) => {
-        const consultation = await createConsultation({
-          ...input,
-          doctorId: ctx.user.id,
-          status: "agendada",
-        });
-        await createAuditLog({
-          userId: ctx.user.id,
-          action: "CREATE_CONSULTATION",
-          entityType: "consultation",
-          details: `Scheduled consultation for patient ${input.patientId}`,
-        });
-        return consultation;
+      .mutation(async ({ input, ctx }) => {
+        try {
+          const result = await db.createConsultation({
+            patientId: input.patientId,
+            doctorId: ctx.user!.id,
+            consultationDate: input.consultationDate,
+            consultationType: input.consultationType,
+            status: "agendada",
+            notes: input.notes,
+            prescription: input.prescription,
+          });
+          return { success: true, id: result[0] };
+        } catch (error: any) {
+          throw new TRPCError({
+            code: "BAD_REQUEST",
+            message: error.message || "Erro ao agendar consulta",
+          });
+        }
       }),
-    
+
     listByPatient: protectedProcedure
       .input(z.object({ patientId: z.number() }))
       .query(async ({ input }) => {
-        return getConsultationsByPatientId(input.patientId);
+        return await db.getConsultationsByPatientId(input.patientId);
       }),
-    
+
     update: protectedProcedure
       .input(z.object({
         id: z.number(),
@@ -137,47 +169,46 @@ export const appRouter = router({
         notes: z.string().optional(),
         prescription: z.string().optional(),
       }))
-      .mutation(async ({ ctx, input }) => {
+      .mutation(async ({ input }) => {
         const { id, ...data } = input;
-        await updateConsultation(id, data);
-        await createAuditLog({
-          userId: ctx.user.id,
-          action: "UPDATE_CONSULTATION",
-          entityType: "consultation",
-          entityId: id,
-          details: `Updated consultation ${id}`,
-        });
+        await db.updateConsultation(id, data);
         return { success: true };
       }),
   }),
 
-  // Prontuários router
   medicalRecords: router({
     create: protectedProcedure
       .input(z.object({
         patientId: z.number(),
-        consultationId: z.number().optional(),
         recordType: z.enum(["consulta", "exame", "internacao"]),
-        description: z.string().min(1),
+        description: z.string().min(1, "Descricao obrigatoria"),
         findings: z.string().optional(),
         diagnosis: z.string().optional(),
         treatment: z.string().optional(),
       }))
-      .mutation(async ({ ctx, input }) => {
-        const record = await createMedicalRecord(input);
-        await createAuditLog({
-          userId: ctx.user.id,
-          action: "CREATE_MEDICAL_RECORD",
-          entityType: "medicalRecord",
-          details: `Created medical record for patient ${input.patientId}`,
-        });
-        return record;
+      .mutation(async ({ input }) => {
+        try {
+          const result = await db.createMedicalRecord({
+            patientId: input.patientId,
+            recordType: input.recordType,
+            description: input.description,
+            findings: input.findings,
+            diagnosis: input.diagnosis,
+            treatment: input.treatment,
+          });
+          return { success: true, id: result[0] };
+        } catch (error: any) {
+          throw new TRPCError({
+            code: "BAD_REQUEST",
+            message: error.message || "Erro ao criar prontuario",
+          });
+        }
       }),
-    
+
     listByPatient: protectedProcedure
       .input(z.object({ patientId: z.number() }))
       .query(async ({ input }) => {
-        return getMedicalRecordsByPatientId(input.patientId);
+        return await db.getMedicalRecordsByPatientId(input.patientId);
       }),
   }),
 });

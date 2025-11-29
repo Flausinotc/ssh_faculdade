@@ -11,11 +11,11 @@ export const users = mysqlTable("users", {
    * Use this for relations between tables.
    */
   id: int("id").autoincrement().primaryKey(),
-  /** Manus OAuth identifier (openId) returned from the OAuth callback. Unique per user. */
-  openId: varchar("openId", { length: 64 }).notNull().unique(),
+  /** Email unico para login */
+  email: varchar("email", { length: 320 }).notNull().unique(),
+  /** Senha criptografada com bcrypt */
+  password: varchar("password", { length: 255 }).notNull(),
   name: text("name"),
-  email: varchar("email", { length: 320 }),
-  loginMethod: varchar("loginMethod", { length: 64 }),
   role: mysqlEnum("role", ["user", "admin"]).default("user").notNull(),
   createdAt: timestamp("createdAt").defaultNow().notNull(),
   updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
@@ -68,7 +68,7 @@ export type Consultation = typeof consultations.$inferSelect;
 export type InsertConsultation = typeof consultations.$inferInsert;
 
 /**
- * Prontuários table - armazena histórico clínico dos pacientes
+ * Prontuarios table - armazena historico clinico dos pacientes
  */
 export const medicalRecords = mysqlTable("medicalRecords", {
   id: int("id").autoincrement().primaryKey(),
@@ -87,7 +87,7 @@ export type MedicalRecord = typeof medicalRecords.$inferSelect;
 export type InsertMedicalRecord = typeof medicalRecords.$inferInsert;
 
 /**
- * Auditoria table - registra ações de usuários para conformidade LGPD
+ * Auditoria table - registra acoes de usuarios para conformidade LGPD
  */
 export const auditLogs = mysqlTable("auditLogs", {
   id: int("id").autoincrement().primaryKey(),
