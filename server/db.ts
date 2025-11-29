@@ -1,6 +1,6 @@
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/mysql2";
-import { InsertUser, users } from "../drizzle/schema";
+import { InsertUser, users, InsertPatient, patients, InsertConsultation, consultations, InsertMedicalRecord, medicalRecords, InsertAuditLog, auditLogs } from "../drizzle/schema";
 import { ENV } from './_core/env';
 
 let _db: ReturnType<typeof drizzle> | null = null;
@@ -89,4 +89,116 @@ export async function getUserByOpenId(openId: string) {
   return result.length > 0 ? result[0] : undefined;
 }
 
-// TODO: add feature queries here as your schema grows.
+/**
+ * Pacientes queries
+ */
+export async function createPatient(data: InsertPatient) {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+  
+  const result = await db.insert(patients).values(data);
+  return result;
+}
+
+export async function getPatientById(id: number) {
+  const db = await getDb();
+  if (!db) return undefined;
+  
+  const result = await db.select().from(patients).where(eq(patients.id, id)).limit(1);
+  return result.length > 0 ? result[0] : undefined;
+}
+
+export async function getPatientsByUserId(userId: number) {
+  const db = await getDb();
+  if (!db) return [];
+  
+  const result = await db.select().from(patients).where(eq(patients.userId, userId));
+  return result;
+}
+
+export async function updatePatient(id: number, data: Partial<InsertPatient>) {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+  
+  const result = await db.update(patients).set(data).where(eq(patients.id, id));
+  return result;
+}
+
+export async function deletePatient(id: number) {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+  
+  const result = await db.delete(patients).where(eq(patients.id, id));
+  return result;
+}
+
+/**
+ * Consultas queries
+ */
+export async function createConsultation(data: InsertConsultation) {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+  
+  const result = await db.insert(consultations).values(data);
+  return result;
+}
+
+export async function getConsultationById(id: number) {
+  const db = await getDb();
+  if (!db) return undefined;
+  
+  const result = await db.select().from(consultations).where(eq(consultations.id, id)).limit(1);
+  return result.length > 0 ? result[0] : undefined;
+}
+
+export async function getConsultationsByPatientId(patientId: number) {
+  const db = await getDb();
+  if (!db) return [];
+  
+  const result = await db.select().from(consultations).where(eq(consultations.patientId, patientId));
+  return result;
+}
+
+export async function updateConsultation(id: number, data: Partial<InsertConsultation>) {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+  
+  const result = await db.update(consultations).set(data).where(eq(consultations.id, id));
+  return result;
+}
+
+/**
+ * Prontuários queries
+ */
+export async function createMedicalRecord(data: InsertMedicalRecord) {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+  
+  const result = await db.insert(medicalRecords).values(data);
+  return result;
+}
+
+export async function getMedicalRecordsByPatientId(patientId: number) {
+  const db = await getDb();
+  if (!db) return [];
+  
+  const result = await db.select().from(medicalRecords).where(eq(medicalRecords.patientId, patientId));
+  return result;
+}
+
+/**
+ * Auditoria queries
+ */
+export async function createAuditLog(data: InsertAuditLog) {
+  const db = await getDb();
+  if (!db) {
+    console.warn("[Audit] Cannot log: database not available");
+    return;
+  }
+  
+  try {
+    await db.insert(auditLogs).values(data);
+  } catch (error) {
+    console.error("[Audit] Failed to create log:", error);
+  }
+}
